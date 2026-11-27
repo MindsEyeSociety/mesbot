@@ -57,10 +57,46 @@ def test_sec1_sec5_job_uses_no_token_and_no_root_git():
     assert not re.search(r"sudo\s+(-\S+\s+)*git\b", code)
 
 
+# The files as they were on main at a2942f39259b (spec AC-30). CI checks out one commit with no
+# history, so `git show` of that commit is not always possible; these copies are the fallback.
+_BASELINE = {
+    "supervisor/mesbot.conf": (
+        "[program:discord_app]\n"
+        "command=python3 -u /home/mesbot/main.py\n"
+        "directory=/home/mesbot/\n"
+        "user=mesbot\n"
+        "autostart=true\n"
+        "autorestart=true\n"
+        "; Survive planned DB maintenance. main.py exits immediately when the database is\n"
+        "; unreachable, so supervisor sees a failed start and counts it against startretries.\n"
+        "; The defaults (startsecs=1, startretries=3) gave up after ~16s and left the bot\n"
+        "; FATAL through the 2026-07-28 RDS maintenance window. Supervisor backs off linearly\n"
+        "; (1s, 2s, 3s, ...), so 60 retries spans roughly 30 minutes of downtime.\n"
+        "startsecs=10\n"
+        "startretries=60\n"
+        "stderr_logfile=/var/log/discord_app.log\n"
+        "stdout_logfile=/var/log/discord_app.log\n"
+        "redirect_stderr=true\n"
+    ),
+    "supervisor/flask.conf": (
+        "[program:flask_app]\n"
+        "command=python3 -u /home/mesbot/server.py\n"
+        "directory=/home/mesbot/\n"
+        "user=mesbot\n"
+        "autostart=true\n"
+        "autorestart=true\n"
+        "stderr_logfile=/var/log/flask_app.log\n"
+        "stdout_logfile=/var/log/flask_app.log\n"
+        "redirect_stderr=true\n"
+    ),
+}
+
+
 def _git_show(path):
     r = subprocess.run(["git", "show", f"{h.BASE_COMMIT}:{path}"], cwd=str(h.REPO),
                        capture_output=True, text=True)
-    assert r.returncode == 0, f"cannot read {path} at {h.BASE_COMMIT}: {r.stderr}"
+    if r.returncode != 0:
+        return _BASELINE[path]
     return r.stdout.replace("\r\n", "\n")
 
 

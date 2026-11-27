@@ -453,7 +453,8 @@ def parse_marker(text: str):
     shas = set(SHA_RE.findall(text))
     steps = [s for s in STEPS if re.search(rf"\b{s}\b", text)]
     results = [r for r in RESULTS if re.search(rf"\b{r}\b", text)]
-    ts = TS_RE.findall(text)
+    # A run of ten digits inside a commit sha is not an epoch timestamp.
+    ts = TS_RE.findall(SHA_RE.sub(" ", text))
     return shas, steps, results, ts
 
 
@@ -467,7 +468,7 @@ def invalid_variants(layout: Layout, sandbox_root: Path, good_sha: str):
     def sub(old, new):
         return t.replace(old, new)
 
-    ts_match = TS_RE.search(layout.template)
+    ts_match = TS_RE.search(SHA_RE.sub(" ", layout.template))
 
     def symlink(path):
         target = sandbox_root / "symlink-target-SENTINEL.txt"
