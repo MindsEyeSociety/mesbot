@@ -186,3 +186,10 @@ def discord_factories():
         client=_make_client,
         http_error=_http_error,
     )
+
+
+def pytest_configure(config):
+    """Register the F-005 markers (FR-07); pytest.ini is outside the test paths."""
+    config.addinivalue_line("markers", "integration: end-to-end flows against a real MySQL 8 (FR-07)")
+    config.addinivalue_line("markers", "contract: consumer-side contract tests (FR-02, FR-04, FR-05)")
+    config.addinivalue_line("markers", "fuzz: weekly fuzz targets, run only when MESBOT_FUZZ=1 (FR-16)")
