@@ -1,9 +1,5 @@
 {
-<<<<<<< HEAD
-  "$comment": "FR-01: the portal sign-in responses mesbot reads in server.py oauth_callback. Consumer-side contract: only the fields mesbot reads are listed; extra unknown fields conform (spec section 6).",
-=======
   "$comment": "FR-01. Consumer-side contract: the MES portal OAuth responses as mesbot's oauth_callback reads them. Unknown extra fields are allowed. Subset of JSON Schema understood by tests/schema_check.py.",
->>>>>>> 6856d03be7a08ade9c5786f43c86fa02265e4d15
   "token_response": {
     "type": "object",
     "required": ["access_token"],
@@ -17,11 +13,7 @@
     "required": ["membershipType", "membershipExpiration", "membershipNumber"],
     "properties": {
       "membershipType": {"type": "string"},
-<<<<<<< HEAD
-      "membershipExpiration": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "format": "date"},
-=======
       "membershipExpiration": {"type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
->>>>>>> 6856d03be7a08ade9c5786f43c86fa02265e4d15
       "membershipNumber": {"type": "string", "minLength": 1}
     },
     "additionalProperties": true
