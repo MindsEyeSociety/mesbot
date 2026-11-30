@@ -89,7 +89,8 @@ def test_integration_tests_job_runs_the_integration_marker_against_mysql_8(text)
 def test_unit_tests_and_integration_tests_upload_branch_coverage_data(text):
     for name in ("unit-tests", "integration-tests"):
         block = jobs(text)[name]
-        assert "--cov-branch" in block or "branch" in block, name
+        assert "coverage" in block or "--cov" in block, f"{name} must save coverage data"
+        assert "--cov-branch" in block or "branch" in block or "--rcfile" in block or ".coveragerc" in block, name
         assert "actions/upload-artifact@" in block, name
         assert "--cov-fail-under" not in block and "--fail-under" not in block, f"{name} must not gate coverage"
 

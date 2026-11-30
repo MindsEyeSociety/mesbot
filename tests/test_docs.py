@@ -12,8 +12,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC_URL = "https://www.modernenigmasociety.org/mesbot-documentation/"
-# The command that prints the help is not required to list itself in its own reply.
-HELP_COMMAND = "!help"
 
 
 def handled_commands(main_source):
@@ -66,7 +64,7 @@ def readme_diff(readme_cmds, handled):
 
 def help_problems(texts, handled):
     joined = "\n".join(texts)
-    problems = [f"help does not mention {c}" for c in sorted(handled - {HELP_COMMAND}) if not mentions(joined, c)]
+    problems = [f"help does not mention {c}" for c in sorted(handled) if not mentions(joined, c)]
     if DOC_URL not in joined:
         problems.append("help does not carry the documentation URL")
     return problems
