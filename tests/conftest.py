@@ -25,6 +25,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Neutralize the module-level DB connect before importing main.
 import mysql.connector  # noqa: E402
 
+if not hasattr(mysql.connector, "_mesbot_real_connect"):
+    # Keep the genuine connect for the contract/integration tests that talk to a real MySQL
+    # (tests/mysql_support.py); everything else in the suite sees the mock below.
+    mysql.connector._mesbot_real_connect = mysql.connector.connect
 mysql.connector.connect = MagicMock(name="connect")
 
 import discord  # noqa: E402
@@ -97,6 +101,46 @@ class FakeDB:
     def sql(self):
         """Every SQL string executed so far — for asserting which queries were sent."""
         return [sql for sql, _ in self.executed]
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "integration: end-to-end flows against a real MySQL 8 (FR-07); run in the "
+                   "integration-tests and coverage jobs")
+    config.addinivalue_line(
+        "markers", "contract: consumer-side contract tests (portal, MySQL, Discord); run in the "
+                   "contract-tests job and excluded from the coverage figure (FR-19)")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Mark every test in a ``test_contract_*.py`` file ``contract`` (FR-06, FR-19)."""
+    for item in items:
+        if item.path.name.startswith("test_contract_"):
+            item.add_marker(pytest.mark.contract)
+
+
+@pytest.fixture(scope="session")
+def mysql_schema():
+    """Session fixture: a reachable MySQL with the FR-03 schema freshly loaded.
+
+    Skips when no MySQL is reachable (a PC without one) unless MESBOT_REQUIRE_MYSQL=1, in which
+    case it fails.
+    """
+    import mysql_support
+    conn = mysql_support.server_connection()
+    mysql_support.load_schema(conn)
+    return conn
+
+
+@pytest.fixture
+def db_conn(mysql_schema):
+    """A real connection to the bot database with every table emptied, like production's
+    ``db_connect`` (autocommit on)."""
+    import mysql_support
+    mysql_support.reset_tables(mysql_schema)
+    conn = mysql_support.connect_db(mysql_support.BOT_DB)
+    yield conn
+    conn.close()
 
 
 @pytest.fixture
