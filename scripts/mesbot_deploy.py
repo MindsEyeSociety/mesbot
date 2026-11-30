@@ -5,8 +5,9 @@ Run by cron as `mesbot` at 17:45 UTC (scripts/mesbot-deploy.cron), never as root
 arguments. The server pulls: `main` is fetched from the public GitHub repo over HTTPS with no
 credential, so nothing outside connects in and nothing on GitHub can reach the server.
 
-The job does not check CI itself. The CI gate is `main`'s branch protection requiring the
-factory-ci checks, so the cron file must not be installed before mesbot is beta.
+The job does not check CI or review itself. The gate is `main`'s branch protection: factory-ci
+checks required, PR review required, no direct pushes, admin bypass off or logged (D-0047). The
+cron file must not be installed before mesbot is beta and the owner has checked that protection.
 
 One run, in order:
   1. take the deploy lock (shared with deploy.sh), or skip;

@@ -134,9 +134,9 @@ be installed, or an unreviewed commit, or one that failed CI, could go live.
   and keeps its deploy de-duplication in `/var/lib/mesbot-supervisor-alert/deploy-state`, apart from
   its supervisor `state` file. An invalid marker's de-duplication signature is its `lstat` data plus
   a hash of its content (never published), so a different invalid marker alerts again, but at most
-once every 6 hours after the previous invalid-marker alert, so swapping markers cannot flood the
-topic. `--dry-run` covers the deploy alerts; `MSA_DEPLOY_MARKER` overrides
-  the marker path for tests.
+  once every 6 hours after the previous invalid-marker alert, so swapping markers cannot flood the
+  topic. `--dry-run` covers the deploy alerts; `MSA_DEPLOY_MARKER` overrides the marker path for
+  tests.
 - **Recovering:** read `deploy.log` and the marker, fix the cause (for a rollback failure, get both
   programs RUNNING on a known-good commit by hand), then delete the marker as `mesbot`:
   `rm /var/lib/mesbot-deploy/marker`. The next 17:45 run deploys `main` again.
