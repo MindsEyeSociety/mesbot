@@ -76,7 +76,7 @@ form, plans) are listed as **not a code claim**.
 | M-05 | C-16 | **Page item:** one reminder, not a daily one. Or a **Product decision** to send daily reminders. |
 | M-06 | C-37 | **Page item:** add `!setevent`, `!clearevent` and event-role assignment. |
 | M-07 | C-38 | **Page item:** list the Manage Roles permission. |
-| M-08 | C-28 | **Product decision (confirmation):** non-admin members now get the `!help` reply in servers. The member and admin replies now also list `!help`, and the admin reply lists `!setver`. |
+| M-08 | C-28 | **Product decision (confirmation):** non-admin members now get the `!help` reply in servers. The member and admin replies now also list `!help`, the admin reply lists `!setver`, and it shows `!setlog [#channel]` (the form the code accepts) instead of `!setlog <channel name>`. |
 
 README.md shares M-01 (its 7-day mentions), M-02 (5 minutes in "For MES Members") and M-05
 (the daily reminder in "Role Assignment"). Those parts are left as they are until the

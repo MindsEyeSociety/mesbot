@@ -93,7 +93,7 @@ HELP_TEXT_ADMIN = (
     "!id <user id> to identify name and membership number for a verified member.\n"
     "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
     "!expire will delete your login token \n"
-    " !setlog <channel name> to set the logging channel for the bot.(Available only to admins) \n"
+    " !setlog [#channel] to set the logging channel for the bot (or run it in that channel).(Available only to admins) \n"
     " !setver #channel to set the verification channel where welcome messages are posted.(Available only to admins) \n"
     f" Please visit {DOCUMENTATION_URL} for more information.\n"
     "!setevent <event_id> <role> to configure event role assignment (admin). "
