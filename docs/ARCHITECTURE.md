@@ -68,9 +68,16 @@ MESBot is two Python processes that share a database:
 
 A daily job deploys the newest `main` commit without the owner. The server **pulls**: nothing
 outside connects to it, and no server credential is stored on GitHub. The job does **not** check
-CI itself; the CI gate is `main`'s branch protection requiring the factory-ci checks, which comes
-with raising mesbot to **beta**. Until then the cron file must not be installed, or a commit that
-failed CI could go live.
+CI or review itself; the gate is `main`'s branch protection, which comes with raising mesbot to
+**beta**. Before the cron file is installed (owner decision D-0047), `main` must:
+
+- require the factory-ci checks to pass;
+- require PR review;
+- block direct pushes;
+- have admin bypass turned off, or logged.
+
+The owner checks those settings on GitHub first. Until all of this is true the cron file must not
+be installed, or an unreviewed commit, or one that failed CI, could go live.
 
 - **Job:** `scripts/mesbot_deploy.py`, run as `mesbot` (never root) by the cron file
   `scripts/mesbot-deploy.cron` at **17:45 UTC** (`45 17 * * *`), 15 minutes before root's 18:00 UTC
@@ -126,7 +133,9 @@ failed CI could go live.
   It treats the marker as untrusted (it never sources or executes it and never follows a symlink),
   and keeps its deploy de-duplication in `/var/lib/mesbot-supervisor-alert/deploy-state`, apart from
   its supervisor `state` file. An invalid marker's de-duplication signature is its `lstat` data plus
-  a hash of its content (never published), so a different invalid marker alerts again. `--dry-run` covers the deploy alerts; `MSA_DEPLOY_MARKER` overrides
+  a hash of its content (never published), so a different invalid marker alerts again, but at most
+once every 6 hours after the previous invalid-marker alert, so swapping markers cannot flood the
+topic. `--dry-run` covers the deploy alerts; `MSA_DEPLOY_MARKER` overrides
   the marker path for tests.
 - **Recovering:** read `deploy.log` and the marker, fix the cause (for a rollback failure, get both
   programs RUNNING on a known-good commit by hand), then delete the marker as `mesbot`:
@@ -158,7 +167,9 @@ honours `MESBOT_DEPLOY_REPO_DIR`, `MESBOT_DEPLOY_VENV_PYTHON`, `MESBOT_DEPLOY_ST
    `sudo supervisorctl reread && sudo supervisorctl update`.
 3. Install the updated `scripts/mesbot-supervisor-alert.sh` to `/usr/local/sbin/` (root-owned).
 4. Create the state directory: `sudo install -d -o mesbot -g mesbot -m 0750 /var/lib/mesbot-deploy`.
-5. **Only after mesbot is beta and `main` requires the factory-ci checks:** install
+5. **Only after mesbot is beta and the owner has checked `main`'s branch protection on GitHub**
+   (factory-ci checks required, PR review required, no direct pushes, admin bypass off or logged;
+   D-0047): install
    `scripts/mesbot-deploy.cron` as `/etc/cron.d/mesbot-deploy`, root-owned, mode 0644, no execute bit.
 
 ## Data model

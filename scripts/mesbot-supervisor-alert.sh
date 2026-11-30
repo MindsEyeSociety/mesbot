@@ -119,7 +119,8 @@ publish() {
 #   rollback=succeeded|failed|none  timestamp=YYYY-MM-DDTHH:MM:SSZ (UTC)
 #
 # De-duplication lives in its own file, so the supervisor state above is untouched. It holds
-# the signature of the last marker alerted on; a recovery is announced only if one was sent.
+# the signature of the last marker alerted on (line 1) and when that alert went out (line 2); a
+# recovery is announced only if one was sent.
 
 deploy_marker_check() {
     local tmp size nul_free line key value n=0
@@ -179,8 +180,12 @@ deploy_marker_check() {
 }
 
 deploy_alerts() {
-    local rc prev_deploy_sig="" sig subject msg
-    [ -f "$DEPLOY_STATE" ] && prev_deploy_sig="$(sed -n '1p' "$DEPLOY_STATE")"
+    local rc prev_deploy_sig="" prev_deploy_at=0 sig subject msg
+    if [ -f "$DEPLOY_STATE" ]; then
+        prev_deploy_sig="$(sed -n '1p' "$DEPLOY_STATE")"
+        prev_deploy_at="$(sed -n '2p' "$DEPLOY_STATE")"
+    fi
+    [[ "$prev_deploy_at" =~ ^[0-9]+$ ]] || prev_deploy_at=0
 
     deploy_marker_check
     rc=$?
@@ -198,7 +203,8 @@ deploy_alerts() {
 
     if [ "$rc" -eq 2 ]; then
         # One alert per invalid marker (FR-26): the signature names this particular file, so a
-        # different invalid marker put in its place alerts again. lstat data (stat without -L)
+        # different invalid marker put in its place alerts again, at most once per REALERT_SECS
+        # (see below). lstat data (stat without -L)
         # covers symlinks and non-regular files without following or reading them, and the
         # content hash covers a regular file rewritten in place within the same second.
         sig="invalid $(stat -c '%d:%i:%f:%s:%Y' -- "$DEPLOY_MARKER" 2>/dev/null || echo gone) ${m_digest:-none}"
@@ -217,10 +223,18 @@ deploy_alerts() {
                "$HOST" "$m_commit" "$m_step" "$m_rollback" "$m_timestamp" "$DEPLOY_MARKER")"
     fi
 
-    if [ "$sig" != "$prev_deploy_sig" ]; then
-        # Record only a delivered alert, so a failed publish is retried on the next run.
-        publish "$subject" "$msg" && printf '%s\n' "$sig" > "$DEPLOY_STATE"
+    if [ "$sig" = "$prev_deploy_sig" ]; then
+        return 0
     fi
+    # mesbot can swap one invalid marker for another at will; without this, each swap would page
+    # once per 5-minute run. The owner already knows the marker is invalid, so a replacement only
+    # re-alerts after REALERT_SECS. Alerts of any other kind are never held back.
+    if [[ "$sig" == invalid\ * && "$prev_deploy_sig" == invalid\ * ]] \
+       && [ $((now - prev_deploy_at)) -lt "$REALERT_SECS" ]; then
+        return 0
+    fi
+    # Record only a delivered alert, so a failed publish is retried on the next run.
+    publish "$subject" "$msg" && printf '%s\n%s\n' "$sig" "$now" > "$DEPLOY_STATE"
     return 0
 }
 

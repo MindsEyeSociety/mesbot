@@ -291,35 +291,27 @@ def run_git(cfg, *args, capture=False):
     return result.stdout.strip() if capture else True
 
 
-def git_ok(cfg, *args):
-    return run_git(cfg, *args)
-
-
-def git_output(cfg, *args):
-    return run_git(cfg, *args, capture=True)
-
-
 def head_sha(cfg):
-    sha = git_output(cfg, "rev-parse", "--verify", "HEAD^{commit}")
+    sha = run_git(cfg, "rev-parse", "--verify", "HEAD^{commit}", capture=True)
     return sha if sha and _SHA_RE.match(sha) else None
 
 
 def fetch_main(cfg):
     """Fetch `main` from the remote; return its full SHA, or None when the fetch fails."""
-    if not git_ok(cfg, "fetch", "--quiet", "--no-tags", "--", cfg.remote_url, "refs/heads/main"):
+    if not run_git(cfg, "fetch", "--quiet", "--no-tags", "--", cfg.remote_url, "refs/heads/main"):
         return None
-    sha = git_output(cfg, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+    sha = run_git(cfg, "rev-parse", "--verify", "FETCH_HEAD^{commit}", capture=True)
     return sha if sha and _SHA_RE.match(sha) else None
 
 
 def has_local_changes(cfg):
-    out = git_output(cfg, "status", "--porcelain", "--untracked-files=no")
+    out = run_git(cfg, "status", "--porcelain", "--untracked-files=no", capture=True)
     # A status that cannot be read is treated as dirty: never deploy over an unknown tree.
     return out is None or out != ""
 
 
 def is_ancestor(cfg, ancestor, descendant):
-    return git_ok(cfg, "merge-base", "--is-ancestor", ancestor, descendant)
+    return run_git(cfg, "merge-base", "--is-ancestor", ancestor, descendant)
 
 
 def install_lock(cfg):
@@ -443,7 +435,7 @@ def deploy(cfg):
         return EXIT_FAILED
 
     failed_step = None
-    if not git_ok(cfg, "merge", "--ff-only", "--quiet", target):
+    if not run_git(cfg, "merge", "--ff-only", "--quiet", target):
         if head_sha(cfg) == previous and not has_local_changes(cfg):
             # The merge refused and left the checkout as it was: nothing changed, so this is a
             # precheck failure rather than a deploy step that needs a rollback.
@@ -472,7 +464,7 @@ def deploy(cfg):
     # Each rollback step runs only if the one before it succeeded: a failed rollback stops
     # where it is and pages the owner rather than restarting over a half-restored state.
     rolled_back = (
-        git_ok(cfg, "reset", "--hard", "--quiet", previous)
+        run_git(cfg, "reset", "--hard", "--quiet", previous)
         and head_sha(cfg) == previous
         and install_lock(cfg)
         and restart_programs(cfg)
