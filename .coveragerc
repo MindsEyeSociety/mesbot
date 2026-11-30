@@ -1,0 +1,16 @@
+# Branch coverage of mesbot's application code (F-005 FR-19).
+# Used by local runs and by the `coverage` CI job: one run of the unit, property and
+# integration-marked tests together. tests/ is excluded.
+[run]
+branch = True
+source = .
+include =
+    main.py
+    server.py
+    name_utils.py
+    scripts/*
+omit =
+    tests/*
+
+[report]
+show_missing = True
