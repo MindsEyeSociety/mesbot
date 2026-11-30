@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MindsEyeSociety/mesbot/docs/contracts/portal-oauth-responses.schema.json",
+  "title": "MES portal OAuth responses, as mesbot reads them",
+  "description": "Consumer-side contract (F-005 FR-01). Only the fields server.py:oauth_callback reads are described; any other field the portal sends is allowed and ignored. Both endpoints must answer HTTP 200 with a JSON object; any other status, a non-JSON body or JSON that is not an object breaks the contract. server.py enforces this in validate_token_response, validate_user_info_fields and parse_membership_expiration.",
+  "$defs": {
+    "tokenResponse": {
+      "description": "Body of the POST to TOKEN_URL (grant_type=authorization_code).",
+      "type": "object",
+      "required": ["access_token"],
+      "properties": {
+        "access_token": {
+          "description": "Bearer token sent to USER_API_URL. Must be a non-empty string.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": true
+    },
+    "userInfoResponse": {
+      "description": "Body of the GET to USER_API_URL with 'Authorization: Bearer <access_token>'. membershipType is checked first: a value outside Full/Trial/Monthly (null included) is an invalid membership (HTTP 400), not a contract break.",
+      "type": "object",
+      "required": ["membershipType", "membershipExpiration", "membershipNumber"],
+      "properties": {
+        "membershipType": {
+          "description": "Portal membership type. Full, Trial and Monthly may verify; the portal also issues None, DNR, Expelled, Resigned and legacy values, and null for records that never had a type.",
+          "type": ["string", "null"]
+        },
+        "membershipExpiration": {
+          "description": "Expiration date, exactly YYYY-MM-DD (zero-padded, no time part) and a real calendar date. A membership whose expiration is before now is rejected as expired.",
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "format": "date"
+        },
+        "membershipNumber": {
+          "description": "MES membership number, e.g. US2002023241. Stored as user_authorizations.access_token. Must be a non-empty string that is not only whitespace.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "examples": [
+    {
+      "tokenResponse": {"access_token": "synthetic-token-0001", "token_type": "Bearer"},
+      "userInfoResponse": {"membershipType": "Full", "membershipExpiration": "2099-12-31", "membershipNumber": "US0000000001"}
+    }
+  ]
+}

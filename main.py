@@ -76,6 +76,56 @@ EVENT_ATTENDEE_MATCH_SQL = """
 """
 
 
+DOCUMENTATION_URL = "https://www.modernenigmasociety.org/mesbot-documentation/"
+
+# The !help replies. Kept as constants so the offline docs test can check them against the
+# commands on_message handles (F-005 FR-24); every handled command must appear in one of them.
+HELP_TEXT_MEMBER = (
+    "!help to show this list of commands.\n"
+    "!id <user id> to identify name and membership for a verified member\n"
+    "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
+    "!expire will delete your login token \n"
+    f" Please visit {DOCUMENTATION_URL} for more information."
+)
+HELP_TEXT_ADMIN = (
+    "!help to show this list of commands.\n"
+    "!role to configure what role MESBot will assign to verified members.(Available only to admins)\n"
+    "!id <user id> to identify name and membership number for a verified member.\n"
+    "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
+    "!expire will delete your login token \n"
+    " !setlog [#channel] to set the logging channel for the bot (or run it in that channel).(Available only to admins) \n"
+    " !setver #channel to set the verification channel where welcome messages are posted.(Available only to admins) \n"
+    f" Please visit {DOCUMENTATION_URL} for more information.\n"
+    "!setevent <event_id> <role> to configure event role assignment (admin). "
+    "!clearevent to remove the event configuration (admin)."
+)
+
+# Discord snowflakes are unsigned 64-bit; anything outside is not an id and would only reach
+# Discord or MySQL to fail there.
+DISCORD_ID_MAX = 2**64 - 1
+
+
+def parse_discord_id(text):
+    """Parse command text as a Discord id, accepting only ASCII digits in the 64-bit range.
+
+    ``str.isdigit``/``int`` alone accept non-ASCII digits (``"²"`` passes ``isdigit`` but
+    ``int`` rejects it; ``"٣"`` parses as 3), so this checks the characters itself.
+
+    @param text: The raw argument, e.g. ``"629679322210369537"``; surrounding whitespace is
+        ignored.
+    @return The id as an int, or None if ``text`` is not 1..2**64-1 in plain ASCII digits.
+
+    Example: ``parse_discord_id(" 42 ")`` -> 42; ``parse_discord_id("<@42>")`` -> None.
+    """
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not text or not text.isascii() or not text.isdigit():
+        return None
+    value = int(text)
+    return value if 0 < value <= DISCORD_ID_MAX else None
+
+
 def build_event_attendee_query(select, extra_where="", suffix=""):
     """Compose a query over the shared event-attendee match (EVENT_ATTENDEE_MATCH_SQL).
 
@@ -1346,11 +1396,19 @@ class MyClient(discord.Client):
             return
         try:
             if message.content.startswith('!help'):
+<<<<<<< HEAD
                 if isinstance(message.author, discord.Member):
                     if message.author.guild_permissions.administrator:
                         await message.reply("!help to show this list of commands.\n!role to configure what role MESBot will assign to verified members.(Available only to admins)\n!id <user id> to identify name and membership number for a verified member.\n!auth to reauthenticate to the portal, this will extend or create your login token. \n!expire will delete your login token \n !setlog <channel name> to set the logging channel for the bot.(Available only to admins) \n!setver <#channel> to set the channel where verification welcomes are posted.(Available only to admins) \n Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.\n!setevent <event_id> <role> to configure event role assignment (admin). !clearevent to remove the event configuration (admin).")
                 else:
                     await message.reply("!help to show this list of commands.\n!id <user id> to identify name and membership for a verified member\n!auth to reauthenticate to the portal, this will extend or create your login token. \n!expire will delete your login token \n Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.")
+=======
+                # Non-admin members in a server used to get no reply at all.
+                if isinstance(message.author, discord.Member) and message.author.guild_permissions.administrator:
+                    await message.reply(HELP_TEXT_ADMIN)
+                else:
+                    await message.reply(HELP_TEXT_MEMBER)
+>>>>>>> 2b40e04aff45254eada6a8d35b48e0e781d11175
             if message.content.startswith('!auth'):
                 if isinstance(message.author, discord.Member):
                     #do something here to authenticate the user like on_join
@@ -1363,9 +1421,14 @@ class MyClient(discord.Client):
                         await message.reply("❌ You must specify a server name or server id with this command. e.g. !auth Modern Enigma Society")
                         return
                     else:
-                        server=parts[1]
-                        if server.isdigit():
-                            guild = await self.fetch_guild(int(server))
+                        server=parts[1].strip()
+                        server_id = parse_discord_id(server)
+                        if server_id is not None:
+                            try:
+                                guild = await self.fetch_guild(server_id)
+                            except discord.HTTPException:
+                                # Unknown or inaccessible id: same reply as an unknown name.
+                                guild = None
                         else:
                             for g in self.guilds:
                                 if g.name.lower() == server.lower():
@@ -1405,9 +1468,8 @@ class MyClient(discord.Client):
                 if len(parts) < 2:
                     await message.reply("Please specify a user id to identify.")
                 else:
-                    try:
-                        user_id = int(parts[1])
-                    except ValueError:
+                    user_id = parse_discord_id(parts[1])
+                    if user_id is None:
                         await message.reply("❌ Please provide a numeric Discord user ID.")
                         return
                     cursor=get_cursor()

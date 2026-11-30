@@ -12,8 +12,8 @@ I'm excited to introduce MESBot, an advanced verification bot designed to stream
 2. In Server Settings → Roles, move the MESBot role to be above the "Verified" or "Member" role so that it can assign that role
 3. Add MESBot role to your welcome channel so that people can interact with it there
 4. Set the server role that you want it to assign with `!role <role name>`
-5. Set the verification channel with `!setver <channel name>` (This is the channel where you want people to interact with MESBot)
-6. Set the logging channel with `!setlog <channel name>` (This should be a private channel for admins only)
+5. Set the verification channel with `!setver #channel`, mentioning the channel (This is the channel where MESBot posts welcome messages for verified members)
+6. Set the logging channel with `!setlog #channel`, mentioning the channel, or run `!setlog` in the channel itself (This should be a private channel for admins only)
 7. To run an online event, configure event role assignment with `!setevent <event_id> <role>`
 8. Use `!clearevent` when the event is over to remove the event role configuration
 
@@ -86,7 +86,7 @@ Admin commands cannot be sent via DM and require the Administrator permission.
 
 ## Permissions
 
-MESBot needs permission to view channels, send messages, and (optionally) control the server ban list. Users will also need to allow MESBot to send DMs, as sign-in URLs cannot be posted publicly for security. If MESBot cannot DM a member (for example the verification link, a role-removal notice, or a role-assigned notice), it posts a warning naming the member in the logging channel. Ask that member to enable "Direct Messages" from server members in the server's Privacy Settings, then have them run `!auth` again.
+MESBot needs permission to view channels, send messages, manage roles (its own role must sit above the roles it assigns), and (optionally) control the server ban list. Users will also need to allow MESBot to send DMs, as sign-in URLs cannot be posted publicly for security. If MESBot cannot DM a member (for example the verification link, a role-removal notice, or a role-assigned notice), it posts a warning naming the member in the logging channel. Ask that member to enable "Direct Messages" from server members in the server's Privacy Settings, then have them run `!auth` again.
 
 ## Configuration
 

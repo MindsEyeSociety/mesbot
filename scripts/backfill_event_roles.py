@@ -102,31 +102,26 @@ def compute_grants(cursor, event_id, ticketing_id=None, include_zeffy_email=Fals
         ``by_number`` (matched via the submitted membership number),
         ``by_zeffy`` (matched via raw ZeffyDonation email, error-recovery path).
     """
-    params = [event_id, event_id]
-    if include_zeffy_email and ticketing_id:
-        zeffy_expr = (
-            "EXISTS(SELECT 1 FROM `mes-portal`.ZeffyDonation z "
-            "WHERE z.ticketing_id = %s AND z.status IN ('completed','error') "
-            "AND LOWER(z.email) = LOWER(u.emailAddress))"
-        )
-        params.append(ticketing_id)
-    else:
-        zeffy_expr = "0"
-
-    query = f"""
+    # One fixed statement: the Zeffy-email path is switched on by a bound flag rather than by
+    # splicing SQL text in, so every query this script runs stays a literal (F-005 SEC-03).
+    use_zeffy = bool(include_zeffy_email and ticketing_id)
+    params = (event_id, event_id, use_zeffy, ticketing_id if use_zeffy else None)
+    cursor.execute("""
         SELECT ua.discord_user_id, u.membershipNumber, u.firstName, u.lastName,
                EXISTS(SELECT 1 FROM `mes-portal`.EventAttendee ea
                       WHERE ea.event_id = %s AND ea.user_id = u.id) AS by_userid,
                EXISTS(SELECT 1 FROM `mes-portal`.EventAttendee ea
                       WHERE ea.event_id = %s
                         AND ea.membershipNumberSubmitted = ua.access_token) AS by_number,
-               {zeffy_expr} AS by_zeffy, u.nickname
+               (%s AND EXISTS(SELECT 1 FROM `mes-portal`.ZeffyDonation z
+                              WHERE z.ticketing_id = %s AND z.status IN ('completed','error')
+                                AND LOWER(z.email) = LOWER(u.emailAddress))) AS by_zeffy,
+               u.nickname
         FROM user_authorizations ua
         JOIN `mes-portal`.User u ON ua.access_token = u.membershipNumber
         WHERE u.membershipExpiration >= CURDATE()
         HAVING by_userid OR by_number OR by_zeffy
-    """
-    cursor.execute(query, tuple(params))
+    """, params)
     grants = []
     for discord_user_id, membership_number, first, last, by_userid, by_number, by_zeffy, nickname in cursor.fetchall():
         grants.append({
