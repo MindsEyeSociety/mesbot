@@ -1,0 +1,30 @@
+# Rendered by the software factory engine (F-026). template=semgrep catalog=2 job=static-analysis
+# Changes go through a factory CI job request and the owner's approval, not by hand.
+name: factory-static-analysis
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: factory-static-analysis-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  factory-static-analysis:
+    name: factory-static-analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container:
+      image: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Semgrep
+        run: semgrep scan --config tests/semgrep/sql-string-building.yml --metrics=off --disable-nosem --error
