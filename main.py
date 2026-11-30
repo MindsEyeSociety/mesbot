@@ -76,30 +76,6 @@ EVENT_ATTENDEE_MATCH_SQL = """
 """
 
 
-DOCUMENTATION_URL = "https://www.modernenigmasociety.org/mesbot-documentation/"
-
-# The !help replies. Kept as constants so the offline docs test can check them against the
-# commands on_message handles (F-005 FR-24); every handled command must appear in one of them.
-HELP_TEXT_MEMBER = (
-    "!help to show this list of commands.\n"
-    "!id <user id> to identify name and membership for a verified member\n"
-    "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
-    "!expire will delete your login token \n"
-    f" Please visit {DOCUMENTATION_URL} for more information."
-)
-HELP_TEXT_ADMIN = (
-    "!help to show this list of commands.\n"
-    "!role to configure what role MESBot will assign to verified members.(Available only to admins)\n"
-    "!id <user id> to identify name and membership number for a verified member.\n"
-    "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
-    "!expire will delete your login token \n"
-    " !setlog [#channel] to set the logging channel for the bot (or run it in that channel).(Available only to admins) \n"
-    " !setver #channel to set the verification channel where welcome messages are posted.(Available only to admins) \n"
-    f" Please visit {DOCUMENTATION_URL} for more information.\n"
-    "!setevent <event_id> <role> to configure event role assignment (admin). "
-    "!clearevent to remove the event configuration (admin)."
-)
-
 # Discord snowflakes are unsigned 64-bit; anything outside is not an id and would only reach
 # Discord or MySQL to fail there.
 DISCORD_ID_MAX = 2**64 - 1
@@ -1396,19 +1372,30 @@ class MyClient(discord.Client):
             return
         try:
             if message.content.startswith('!help'):
-<<<<<<< HEAD
-                if isinstance(message.author, discord.Member):
-                    if message.author.guild_permissions.administrator:
-                        await message.reply("!help to show this list of commands.\n!role to configure what role MESBot will assign to verified members.(Available only to admins)\n!id <user id> to identify name and membership number for a verified member.\n!auth to reauthenticate to the portal, this will extend or create your login token. \n!expire will delete your login token \n !setlog <channel name> to set the logging channel for the bot.(Available only to admins) \n!setver <#channel> to set the channel where verification welcomes are posted.(Available only to admins) \n Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.\n!setevent <event_id> <role> to configure event role assignment (admin). !clearevent to remove the event configuration (admin).")
-                else:
-                    await message.reply("!help to show this list of commands.\n!id <user id> to identify name and membership for a verified member\n!auth to reauthenticate to the portal, this will extend or create your login token. \n!expire will delete your login token \n Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.")
-=======
-                # Non-admin members in a server used to get no reply at all.
+                # Non-admin members in a server used to get no reply at all. The replies stay
+                # plain string literals: the offline docs check (F-005 FR-24) reads them from
+                # this branch and requires every handled command in one of them.
                 if isinstance(message.author, discord.Member) and message.author.guild_permissions.administrator:
-                    await message.reply(HELP_TEXT_ADMIN)
+                    await message.reply(
+                        "!help to show this list of commands.\n"
+                        "!role to configure what role MESBot will assign to verified members.(Available only to admins)\n"
+                        "!id <user id> to identify name and membership number for a verified member.\n"
+                        "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
+                        "!expire will delete your login token \n"
+                        " !setlog [#channel] to set the logging channel for the bot (or run it in that channel).(Available only to admins) \n"
+                        " !setver #channel to set the verification channel where welcome messages are posted.(Available only to admins) \n"
+                        " Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.\n"
+                        "!setevent <event_id> <role> to configure event role assignment (admin). "
+                        "!clearevent to remove the event configuration (admin)."
+                    )
                 else:
-                    await message.reply(HELP_TEXT_MEMBER)
->>>>>>> 2b40e04aff45254eada6a8d35b48e0e781d11175
+                    await message.reply(
+                        "!help to show this list of commands.\n"
+                        "!id <user id> to identify name and membership for a verified member\n"
+                        "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
+                        "!expire will delete your login token \n"
+                        " Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information."
+                    )
             if message.content.startswith('!auth'):
                 if isinstance(message.author, discord.Member):
                     #do something here to authenticate the user like on_join
