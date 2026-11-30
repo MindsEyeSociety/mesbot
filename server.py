@@ -1,7 +1,9 @@
 #!/usr/bin/python3
 
+import re
 import time
 import requests
+from markupsafe import escape
 import mysql.connector
 from mysql.connector import errorcode
 import os
@@ -92,6 +94,45 @@ def is_membership_expired(membership_expiration: str) -> bool:
     current_date = datetime.today()
     return expiration_date < current_date
 
+
+PORTAL_TIMEOUT_SECONDS = 10
+"""Upper bound on each portal HTTP call, so a hung portal can't pin a web worker forever."""
+
+# strptime alone also accepts unpadded parts such as "2030-1-5"; the portal contract is strict
+# zero-padded YYYY-MM-DD, and [0-9] (not \d) keeps non-ASCII digits out.
+_EXPIRATION_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_USER_INFO_STRING_FIELDS = ("membershipType", "membershipExpiration", "membershipNumber")
+
+
+def _json_object(response):
+    """Return the response body as a dict, or None when it is not a JSON object."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def _user_info_conforms(user_info) -> bool:
+    """Check a user-info body against the portal contract (docs: tests/contracts/portal_schema.json).
+
+    Every required field must be a string and ``membershipExpiration`` a real calendar date in
+    ``YYYY-MM-DD``. Extra fields are allowed.
+    """
+    if not isinstance(user_info, dict):
+        return False
+    for field in _USER_INFO_STRING_FIELDS:
+        if not isinstance(user_info.get(field), str):
+            return False
+    expiration = user_info["membershipExpiration"]
+    if not _EXPIRATION_PATTERN.fullmatch(expiration):
+        return False
+    try:
+        datetime.strptime(expiration, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
 @app.route("/oauth/callback")
 def oauth_callback():
     """Complete the OAuth flow and record the member's authorization.
@@ -117,7 +158,9 @@ def oauth_callback():
     if not code:
         error = request.args.get("error")
         if error:
-            return f"Error: {error}", 400
+            # The error value comes straight from the query string; escape it so the
+            # reply can't carry injected HTML back to the member's browser.
+            return f"Error: {escape(error)}", 400
         return "Error: No code provided in the URL.", 400
 
     # Exchange auth code for access token
@@ -133,30 +176,49 @@ def oauth_callback():
         'grant_type': 'authorization_code'
     }
 
-    response = requests.post(TOKEN_URL, data=data)
+    # Portal bodies are logged, never echoed to the browser: they are outside content
+    # and could carry markup or internal detail.
+    try:
+        response = requests.post(TOKEN_URL, data=data, timeout=PORTAL_TIMEOUT_SECONDS)
+    except requests.RequestException as e:
+        logger.error("Error reaching the portal token endpoint: %s", type(e).__name__)
+        return "Error fetching token from the portal. Please try again later.", 502
 
     if response.status_code != 200:
-        logger.error("Error fetching token: %s", response.text)
-        return f"Error fetching token: {response.text}", 500
+        logger.error("Error fetching token: HTTP %s %s", response.status_code, response.text)
+        return "Error fetching token from the portal. Please try again later.", 502
 
-    token_data = response.json()
-    access_token = token_data.get('access_token')
+    token_data = _json_object(response)
+    access_token = token_data.get('access_token') if token_data is not None else None
 
-    if not access_token:
-        logger.error("No access token received")
-        return "Error: No access token received", 500
+    if not isinstance(access_token, str) or not access_token:
+        logger.error("Token response from the portal has no usable access_token")
+        return "Error: No access token received", 502
 
     # Use the access token to get user info
+    try:
+        user_info_response = requests.get(
+            os.getenv('USER_API_URL'),
+            headers={'Authorization': f'Bearer {access_token}'},
+            timeout=PORTAL_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as e:
+        logger.error("Error reaching the portal user-info endpoint: %s", type(e).__name__)
+        return "Error fetching user info from the portal. Please try again later.", 502
 
-    user_info_response = requests.get(os.getenv('USER_API_URL'), headers={'Authorization': f'Bearer {access_token}'})
+    if user_info_response.status_code != 200:
+        logger.error("Error fetching user info: HTTP %s %s", user_info_response.status_code, user_info_response.text)
+        return "Error fetching user info from the portal. Please try again later.", 502
 
-    if user_info_response.status_code !=200:
-        logger.error("Error fetching user info: %s", user_info_response.text)
-        return f"Error fetching user info: {user_info_response.text}", 500
-
-    user_info = user_info_response.json()
+    user_info = _json_object(user_info_response)
+    if user_info is None:
+        logger.error("User info from the portal is not a JSON object")
+        return "Error: unreadable member profile from the portal. Please try again later.", 502
     logger.debug("OAuth callback state: %s", state)
     logger.debug("User info from portal: %s", user_info)
+    if not _user_info_conforms(user_info):
+        logger.error("User info from the portal breaks the contract")
+        return "Error: unreadable member profile from the portal. Please try again later.", 502
     membership_type = user_info.get('membershipType')
     if is_membership_type_valid(membership_type):
         logger.debug("Valid membership for state %s", state)
