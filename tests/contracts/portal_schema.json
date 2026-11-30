@@ -1,0 +1,21 @@
+{
+  "$comment": "FR-01. Consumer-side contract: the MES portal OAuth responses as mesbot's oauth_callback reads them. Unknown extra fields are allowed. Subset of JSON Schema understood by tests/schema_check.py.",
+  "token_response": {
+    "type": "object",
+    "required": ["access_token"],
+    "properties": {
+      "access_token": {"type": "string", "minLength": 1}
+    },
+    "additionalProperties": true
+  },
+  "user_info_response": {
+    "type": "object",
+    "required": ["membershipType", "membershipExpiration", "membershipNumber"],
+    "properties": {
+      "membershipType": {"type": "string"},
+      "membershipExpiration": {"type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+      "membershipNumber": {"type": "string", "minLength": 1}
+    },
+    "additionalProperties": true
+  }
+}
