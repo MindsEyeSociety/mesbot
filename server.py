@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 
+import re
 import time
 import requests
 import mysql.connector
@@ -87,10 +88,100 @@ def is_membership_type_valid(membership_type) -> bool:
     return membership_type in VALID_MEMBERSHIP_TYPES
 
 
+MEMBERSHIP_EXPIRATION_RE = re.compile(r"\d{4}-\d{2}-\d{2}", re.ASCII)
+"""Exact shape of the portal's ``membershipExpiration`` (``YYYY-MM-DD``).
+
+``strptime`` alone also accepts ``2026-1-5``; the portal contract
+(``docs/contracts/portal-oauth-responses.schema.json``) allows only the zero-padded form.
+"""
+
+PORTAL_TIMEOUT_SECONDS = 15
+"""Per-request timeout for the portal token and user-info calls; without one a hung portal
+holds a Flask worker forever."""
+
+PORTAL_ERROR_MESSAGE = "Error: the membership portal could not verify you right now. Please try again later."
+
+
+def parse_membership_expiration(value):
+    """Parse the portal ``membershipExpiration`` into a date, strictly.
+
+    @param value: The raw JSON value from the portal user-info response.
+    @return A ``datetime.date``, or ``None`` when the value is not a string in exact
+        ``YYYY-MM-DD`` form or names an impossible date (``2026-02-30``).
+
+    Example: ``parse_membership_expiration("2026-03-01")`` -> ``date(2026, 3, 1)``;
+    ``parse_membership_expiration("2026-03-01T00:00:00")`` -> ``None``.
+    """
+    if not isinstance(value, str) or not MEMBERSHIP_EXPIRATION_RE.fullmatch(value):
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
 def is_membership_expired(membership_expiration: str) -> bool:
-    expiration_date = datetime.strptime(membership_expiration, "%Y-%m-%d")
-    current_date = datetime.today()
-    return expiration_date < current_date
+    """Report whether a ``YYYY-MM-DD`` membership expiration is in the past.
+
+    @param membership_expiration: The portal ``membershipExpiration`` string.
+    @return True if midnight of the expiration date is before now.
+    @throws ValueError if the value is not a valid ``YYYY-MM-DD`` date; ``oauth_callback``
+        validates it with :func:`parse_membership_expiration` first.
+    """
+    expiration = parse_membership_expiration(membership_expiration)
+    if expiration is None:
+        raise ValueError(f"membershipExpiration is not a YYYY-MM-DD date: {membership_expiration!r}")
+    # Unchanged rule: midnight of the expiration date against now, so a membership expiring
+    # today already counts as expired here (main.py's SQL treats it as valid until tomorrow).
+    return datetime.combine(expiration, datetime.min.time()) < datetime.today()
+
+
+def _portal_json_object(response):
+    """Return the response body as a dict, or None if it is not a JSON object."""
+    try:
+        body = response.json()
+    except ValueError:  # requests' JSONDecodeError subclasses ValueError
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def validate_token_response(body):
+    """Return the ``access_token`` from a portal token response, or None if it breaks the contract.
+
+    @param body: The decoded JSON body (any type).
+    @return The access token, or None when ``body`` is not an object or ``access_token`` is
+        missing, not a string, or empty.
+    @see docs/contracts/portal-oauth-responses.schema.json (``tokenResponse``)
+    """
+    if not isinstance(body, dict):
+        return None
+    token = body.get("access_token")
+    if not isinstance(token, str) or not token:
+        return None
+    return token
+
+
+def validate_user_info_fields(body):
+    """Check the user-info fields other than ``membershipType`` against the portal contract.
+
+    ``membershipType`` is checked first, on its own, so a registered non-member (whose other
+    fields may be empty) gets the "invalid membership" message rather than a generic error.
+
+    @param body: The decoded user-info object.
+    @return True when ``membershipExpiration`` is a valid ``YYYY-MM-DD`` date and
+        ``membershipNumber`` is a non-empty string.
+    @see docs/contracts/portal-oauth-responses.schema.json (``userInfoResponse``)
+    """
+    if parse_membership_expiration(body.get("membershipExpiration")) is None:
+        return False
+    number = body.get("membershipNumber")
+    return isinstance(number, str) and bool(number.strip())
+
+
+def _text(body, status):
+    # Plain text, so nothing echoed back (the error query parameter included) renders as HTML.
+    return body, status, {"Content-Type": "text/plain; charset=utf-8"}
+
 
 @app.route("/oauth/callback")
 def oauth_callback():
@@ -103,22 +194,34 @@ def oauth_callback():
     from the pending ``user_states`` row (matched by ``state`` within a 15-minute
     window).
 
+    Both portal responses are checked against the portal contract
+    (``docs/contracts/portal-oauth-responses.schema.json``). A response that breaks it
+    (a non-200 status, a non-JSON body, JSON that isn't an object, a missing or wrongly
+    typed field, a malformed date) ends the request with an error and no authorization.
+    A bad token response stops before the user-info endpoint is called.
+
     It deliberately does NOT delete the ``user_states`` row: the bot's
     ``check_user_states`` loop relies on that row to discover the new authorization,
     assign the configured role, post the welcome message, and then remove the row
     itself. See the inline note below.
 
-    @return A Flask ``(body, status)`` tuple: ``("Success", 200)`` on success, or a
-        4xx/5xx error describing why verification failed (missing code, token/profile
-        fetch failure, invalid/expired membership, or an expired/unknown state link).
+    @return A Flask ``(body, status, headers)`` tuple with a plain-text body: ``"Success"``
+        and 200 on success; 400 for a missing code or state, a portal-reported ``error``,
+        an invalid or expired membership, or an expired/unknown state link; 500 when the
+        portal fails or breaks its contract; 503 when the database is unavailable.
     """
     state = request.args.get("state")
     code = request.args.get("code")
     if not code:
         error = request.args.get("error")
         if error:
-            return f"Error: {error}", 400
-        return "Error: No code provided in the URL.", 400
+            # The error value comes straight from the query string: it is truncated and sent
+            # as text/plain so it can't carry injected HTML back to the member's browser.
+            return _text(f"Error: {error[:200]}", 400)
+        return _text("Error: No code provided in the URL.", 400)
+    if not state:
+        # No pending sign-in can match without a state, so don't spend the code at the portal.
+        return _text("Error: expired link. Request a new link from MESBot with the !auth command.", 400)
 
     # Exchange auth code for access token
     CLIENT_ID=os.getenv('CLIENT_ID')
@@ -133,83 +236,110 @@ def oauth_callback():
         'grant_type': 'authorization_code'
     }
 
-    response = requests.post(TOKEN_URL, data=data)
+    try:
+        response = requests.post(TOKEN_URL, data=data, timeout=PORTAL_TIMEOUT_SECONDS)
+    except requests.RequestException as e:
+        logger.error("Token request to the portal failed: %s", type(e).__name__)
+        return _text(PORTAL_ERROR_MESSAGE, 500)
 
+    # Portal bodies are logged (truncated) but never echoed to the browser.
     if response.status_code != 200:
-        logger.error("Error fetching token: %s", response.text)
-        return f"Error fetching token: {response.text}", 500
+        logger.error("Error fetching token: HTTP %s %.200r", response.status_code, response.text)
+        return _text(PORTAL_ERROR_MESSAGE, 500)
 
-    token_data = response.json()
-    access_token = token_data.get('access_token')
-
+    access_token = validate_token_response(_portal_json_object(response))
     if not access_token:
-        logger.error("No access token received")
-        return "Error: No access token received", 500
+        logger.error("Portal token response broke the contract: no usable access_token")
+        return _text(PORTAL_ERROR_MESSAGE, 500)
 
     # Use the access token to get user info
+    try:
+        user_info_response = requests.get(
+            os.getenv('USER_API_URL'),
+            headers={'Authorization': f'Bearer {access_token}'},
+            timeout=PORTAL_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as e:
+        logger.error("User-info request to the portal failed: %s", type(e).__name__)
+        return _text(PORTAL_ERROR_MESSAGE, 500)
 
-    user_info_response = requests.get(os.getenv('USER_API_URL'), headers={'Authorization': f'Bearer {access_token}'})
+    if user_info_response.status_code != 200:
+        logger.error("Error fetching user info: HTTP %s %.200r", user_info_response.status_code, user_info_response.text)
+        return _text(PORTAL_ERROR_MESSAGE, 500)
 
-    if user_info_response.status_code !=200:
-        logger.error("Error fetching user info: %s", user_info_response.text)
-        return f"Error fetching user info: {user_info_response.text}", 500
-
-    user_info = user_info_response.json()
+    user_info = _portal_json_object(user_info_response)
+    if user_info is None:
+        logger.error("Portal user-info response broke the contract: not a JSON object")
+        return _text(PORTAL_ERROR_MESSAGE, 500)
     logger.debug("OAuth callback state: %s", state)
     logger.debug("User info from portal: %s", user_info)
     membership_type = user_info.get('membershipType')
+    if membership_type is not None and not isinstance(membership_type, str):
+        logger.error("Portal user-info response broke the contract: membershipType is a %s", type(membership_type).__name__)
+        return _text(PORTAL_ERROR_MESSAGE, 500)
     if is_membership_type_valid(membership_type):
         logger.debug("Valid membership for state %s", state)
     else:
         logger.warning("Invalid membership type %r for state %s", membership_type, state)
-        return f"Invalid membership, you must have a Full, Trial or Monthly membership", 400
+        return _text("Invalid membership, you must have a Full, Trial or Monthly membership", 400)
+    if not validate_user_info_fields(user_info):
+        logger.error("Portal user-info response broke the contract: bad membershipExpiration or membershipNumber")
+        return _text(PORTAL_ERROR_MESSAGE, 500)
     if(is_membership_expired(user_info['membershipExpiration'])):
         logger.debug("Membership expired: %s exp %s", user_info['membershipNumber'], user_info['membershipExpiration'])
-        return f"Membership expired. Please renew your membership and try again.", 400
+        return _text("Membership expired. Please renew your membership and try again.", 400)
     MAX_RETRIES = 5
     DELAY_SECONDS = 0.2
     try:
         cursor=get_cursor()
     except mysql.connector.Error as e:
         logger.error("DB unavailable in oauth_callback: %s", e)
-        return "Service temporarily unavailable", 503
-    for attempt in range(MAX_RETRIES):
+        return _text("Service temporarily unavailable", 503)
+    try:
+        for attempt in range(MAX_RETRIES):
+            cursor.execute(
+                "SELECT user_id FROM user_states WHERE state = %s AND timestamp > %s",
+                (state, datetime.now(timezone.utc) - timedelta(minutes=15))
+            )
+            logger.debug("Looking up state in user_states")
+            result = cursor.fetchone()
+            cursor.fetchall()
+            logger.debug("State lookup result found: %s", result is not None)
+            if result: #if we find it, then stop here
+                break
+            if attempt < MAX_RETRIES - 1:
+                time.sleep(DELAY_SECONDS)
+        if not result:
+            return _text("Error: expired link. Request a new link from MESBot with the !auth command. Link is only valid for 5 minutes for security purposes.", 400)
+        user_id = result[0]
         cursor.execute(
-            "SELECT user_id FROM user_states WHERE state = %s AND timestamp > %s",
-            (state, datetime.now(timezone.utc) - timedelta(minutes=15))
+                "INSERT INTO user_authorizations (discord_user_id, last_authorized, access_token) VALUES (%s, CURRENT_TIMESTAMP, %s) "
+                "ON DUPLICATE KEY UPDATE last_authorized = CURRENT_TIMESTAMP",
+                (user_id, user_info['membershipNumber'])
         )
-        logger.debug("Looking up state in user_states")
-        result = cursor.fetchone()
-        cursor.fetchall()
-        logger.debug("State lookup result found: %s", result is not None)
-        if result: #if we find it, then stop here
-            break
-        if attempt < MAX_RETRIES - 1:
-            time.sleep(DELAY_SECONDS)
-    if not result:
-        return "Error: expired link. Request a new link from MESBot with the !auth command. Link is only valid for 5 minutes for security purposes.", 400
-    user_id = result[0]
-    cursor.execute(
-            "INSERT INTO user_authorizations (discord_user_id, last_authorized, access_token) VALUES (%s, CURRENT_TIMESTAMP, %s) "
-            "ON DUPLICATE KEY UPDATE last_authorized = CURRENT_TIMESTAMP",
-            (user_id, user_info['membershipNumber'])
-    )
-    # NOTE: do not delete the user_states row here. The bot's check_user_states loop
-    # joins user_authorizations -> user_states -> server_roles to discover that this
-    # user just authorized, assigns the configured role + posts the welcome, and then
-    # deletes the user_states row itself (within <=60s). Deleting it here removes the
-    # row before the loop can ever match it, leaving already-present members without
-    # their role. Single-use of the state is preserved by that prompt cleanup and the
-    # 15-minute timestamp window checked above.
-    cnx.commit()
-    cursor.close()
-    return f"Success", 200
+        # NOTE: do not delete the user_states row here. The bot's check_user_states loop
+        # joins user_authorizations -> user_states -> server_roles to discover that this
+        # user just authorized, assigns the configured role + posts the welcome, and then
+        # deletes the user_states row itself (within <=60s). Deleting it here removes the
+        # row before the loop can ever match it, leaving already-present members without
+        # their role. Single-use of the state is preserved by that prompt cleanup and the
+        # 15-minute timestamp window checked above.
+        cnx.commit()
+    except mysql.connector.Error as e:
+        logger.error("DB error in oauth_callback: %s", e)
+        return _text("Service temporarily unavailable", 503)
+    finally:
+        cursor.close()
+    return _text("Success", 200)
 
 
 @app.route("/oauth/authorize")
 def oauth_authorize():
     #pull out state from the discord bot so we can match up the user at the end
     state = request.args.get("state")
+    if not state:
+        # Otherwise the portal is sent the literal state "None", which can never match.
+        return _text("Error: expired link. Request a new link from MESBot with the !auth command.", 400)
     #redirect user to the oauth2 url
     AUTHORIZE_URL=os.getenv('AUTHORIZE_URL')
     CLIENT_ID=os.getenv('CLIENT_ID')

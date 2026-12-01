@@ -1,0 +1,75 @@
+{
+  "description": "Every discord.py API mesbot depends on (F-005 FR-05), pinned against the locked discord.py version. Consumer-side: each entry records how mesbot uses the API (main.py, and scripts/backfill_event_roles.py where marked), not the library's full signature. A contract test should check, against the installed discord.py, that each attribute exists, each method accepts the listed positional argument count and keyword names, that 'async' methods are coroutine functions and 'async_iterator' methods return async iterators, that each event handler is dispatched with the listed parameters, and that each exception keeps its base class and status. Update this file in the same change as any discord.py upgrade or new use of the API.",
+  "discord_py_version": "2.3.2",
+  "lock_files": ["requirements.txt", "requirements.lock", "requirements-dev.lock"],
+  "module_attributes": [
+    {"name": "discord.Client", "kind": "class", "use": "MyClient subclasses it"},
+    {"name": "discord.Intents", "kind": "class", "use": "Intents.default(); sets members, message_content, guilds"},
+    {"name": "discord.Member", "kind": "class", "use": "isinstance checks on message.author; type hint"},
+    {"name": "discord.DMChannel", "kind": "class", "use": "isinstance check on message.channel"},
+    {"name": "discord.Object", "kind": "class", "use": "discord.Object(id=user_id) for ban/unban/fetch_ban"},
+    {"name": "discord.utils.get", "kind": "function", "use": "discord.utils.get(roles, id=...) and (roles, name=...)"},
+    {"name": "discord.ext.tasks.loop", "kind": "function", "use": "@tasks.loop(seconds=60) and @tasks.loop(hours=1)"},
+    {"name": "discord.errors.Forbidden", "kind": "class", "use": "must be the same class as discord.Forbidden"}
+  ],
+  "intents": ["members", "message_content", "guilds"],
+  "tasks_loop": {
+    "decorator_keywords": ["seconds", "hours"],
+    "methods": ["start", "is_running", "get_task", "before_loop"]
+  },
+  "attributes": {
+    "Client": ["user", "guilds"],
+    "Guild": ["id", "name", "roles"],
+    "Member": ["id", "name", "display_name", "mention", "roles", "guild", "guild_permissions"],
+    "Permissions": ["administrator"],
+    "User": ["id", "name", "dm_channel"],
+    "Message": ["id", "content", "author", "guild", "channel", "channel_mentions"],
+    "Role": ["id", "name"],
+    "TextChannel": ["id"],
+    "BanEntry": ["user"],
+    "HTTPException": ["status", "code"]
+  },
+  "methods": [
+    {"owner": "Client", "name": "fetch_guild", "async": true, "positional": 1, "keywords": [], "called_as": "await self.fetch_guild(guild_id)"},
+    {"owner": "Client", "name": "fetch_user", "async": true, "positional": 1, "keywords": [], "called_as": "await self.fetch_user(user_id)"},
+    {"owner": "Client", "name": "get_guild", "async": false, "positional": 1, "keywords": [], "called_as": "self.get_guild(guild_id)"},
+    {"owner": "Client", "name": "wait_until_ready", "async": true, "positional": 0, "keywords": [], "called_as": "await self.wait_until_ready()"},
+    {"owner": "Client", "name": "setup_hook", "async": true, "positional": 0, "keywords": [], "called_as": "await super().setup_hook()"},
+    {"owner": "Client", "name": "run", "async": false, "positional": 1, "keywords": [], "called_as": "client.run(token)"},
+    {"owner": "Client", "name": "close", "async": true, "positional": 0, "keywords": [], "called_as": "await self.close() (scripts/backfill_event_roles.py)"},
+    {"owner": "Guild", "name": "fetch_member", "async": true, "positional": 1, "keywords": [], "called_as": "await guild.fetch_member(user_id)"},
+    {"owner": "Guild", "name": "fetch_members", "async_iterator": true, "positional": 0, "keywords": [], "called_as": "[m async for m in guild.fetch_members()]"},
+    {"owner": "Guild", "name": "fetch_channel", "async": true, "positional": 1, "keywords": [], "called_as": "await guild.fetch_channel(channel_id)"},
+    {"owner": "Guild", "name": "get_member", "async": false, "positional": 1, "keywords": [], "called_as": "guild.get_member(discord_id)"},
+    {"owner": "Guild", "name": "get_channel", "async": false, "positional": 1, "keywords": [], "called_as": "guild.get_channel(channel_id)"},
+    {"owner": "Guild", "name": "fetch_ban", "async": true, "positional": 1, "keywords": [], "called_as": "await guild.fetch_ban(discord.Object(id=user_id))"},
+    {"owner": "Guild", "name": "ban", "async": true, "positional": 1, "keywords": ["reason"], "called_as": "await guild.ban(discord.Object(id=user_id), reason=...)"},
+    {"owner": "Guild", "name": "bans", "async_iterator": true, "positional": 0, "keywords": [], "called_as": "[ban async for ban in guild.bans()]"},
+    {"owner": "Guild", "name": "unban", "async": true, "positional": 1, "keywords": ["reason"], "called_as": "await guild.unban(discord.Object(id=user_id), reason=...)"},
+    {"owner": "Member", "name": "add_roles", "async": true, "positional": 1, "keywords": [], "called_as": "await member.add_roles(role)"},
+    {"owner": "Member", "name": "remove_roles", "async": true, "positional": 1, "keywords": [], "called_as": "await member.remove_roles(role)"},
+    {"owner": "Member", "name": "send", "async": true, "positional": 1, "keywords": [], "called_as": "await member.send(text)"},
+    {"owner": "User", "name": "send", "async": true, "positional": 1, "keywords": [], "called_as": "await discord_user.send(text)"},
+    {"owner": "TextChannel", "name": "send", "async": true, "positional": 1, "keywords": [], "called_as": "await channel.send(text)"},
+    {"owner": "DMChannel", "name": "fetch_message", "async": true, "positional": 1, "keywords": [], "called_as": "await dm_channel.fetch_message(message_id)"},
+    {"owner": "Message", "name": "reply", "async": true, "positional": 1, "keywords": [], "called_as": "await message.reply(text)"},
+    {"owner": "Message", "name": "edit", "async": true, "positional": 0, "keywords": ["content"], "called_as": "await message.edit(content=...)"}
+  ],
+  "event_handlers": [
+    {"name": "on_message", "parameters": ["message"]},
+    {"name": "on_member_join", "parameters": ["member"]},
+    {"name": "on_guild_join", "parameters": ["guild"]},
+    {"name": "on_guild_remove", "parameters": ["guild"]},
+    {"name": "setup_hook", "parameters": []},
+    {"name": "on_ready", "parameters": [], "use": "scripts/backfill_event_roles.py"}
+  ],
+  "exceptions": [
+    {"name": "discord.HTTPException", "base": "discord.DiscordException", "use": "transient API failure (timeouts, 5xx): retried or skipped until the next run"},
+    {"name": "discord.Forbidden", "base": "discord.HTTPException", "http_status": 403, "use": "missing permission: not retried, reported to admins"},
+    {"name": "discord.NotFound", "base": "discord.HTTPException", "http_status": 404, "use": "guild/member/ban gone: daily run deactivates a departed guild; a missing ban triggers the global ban"}
+  ],
+  "json_error_codes": [
+    {"code": 50007, "exception": "discord.Forbidden", "meaning": "Cannot send messages to this user", "use": "format_dm_failure_message reports blocked DMs"},
+    {"code": 50278, "exception": "discord.Forbidden", "meaning": "Cannot send messages to this user (no mutual guild / DMs closed)", "use": "format_dm_failure_message reports blocked DMs"}
+  ]
+}

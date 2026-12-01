@@ -1,0 +1,118 @@
+{
+  "$comment": "FR-05. Every discord.py API mesbot depends on, pinned against the locked discord.py version. kind: async = coroutine function, callable = any callable. params lists the parameter names mesbot passes or relies on (a subset of the real signature).",
+  "discord_py_version": "2.3.2",
+  "classes": {
+    "Client": {
+      "attributes": ["user", "guilds"],
+      "methods": {
+        "fetch_guild": {"kind": "async", "params": ["guild_id"]},
+        "fetch_user": {"kind": "async", "params": ["user_id"]},
+        "get_guild": {"kind": "callable", "params": ["id"]},
+        "wait_until_ready": {"kind": "async", "params": []},
+        "setup_hook": {"kind": "async", "params": []},
+        "run": {"kind": "callable", "params": ["token"]},
+        "dispatch": {"kind": "callable", "params": ["event"]}
+      }
+    },
+    "Guild": {
+      "attributes": ["id", "name", "roles"],
+      "methods": {
+        "fetch_member": {"kind": "async", "params": ["member_id"]},
+        "get_member": {"kind": "callable", "params": ["user_id"]},
+        "fetch_members": {"kind": "callable", "params": []},
+        "fetch_channel": {"kind": "async", "params": ["channel_id"]},
+        "get_channel": {"kind": "callable", "params": ["channel_id"]},
+        "fetch_ban": {"kind": "async", "params": ["user"]},
+        "ban": {"kind": "async", "params": ["user", "reason"]},
+        "unban": {"kind": "async", "params": ["user", "reason"]},
+        "bans": {"kind": "callable", "params": []}
+      }
+    },
+    "Member": {
+      "attributes": ["id", "name", "display_name", "roles", "mention", "guild", "guild_permissions"],
+      "methods": {
+        "add_roles": {"kind": "async", "params": ["roles"]},
+        "remove_roles": {"kind": "async", "params": ["roles"]},
+        "send": {"kind": "async", "params": ["content"]}
+      }
+    },
+    "User": {
+      "attributes": ["id", "name", "dm_channel"],
+      "methods": {
+        "send": {"kind": "async", "params": ["content"]}
+      }
+    },
+    "Role": {
+      "attributes": ["id", "name"],
+      "methods": {}
+    },
+    "Message": {
+      "attributes": ["id", "author", "content", "guild", "channel", "channel_mentions"],
+      "methods": {
+        "reply": {"kind": "async", "params": ["content"]},
+        "edit": {"kind": "async", "params": ["content"]}
+      }
+    },
+    "DMChannel": {
+      "attributes": [],
+      "methods": {
+        "fetch_message": {"kind": "async", "params": ["id"]},
+        "send": {"kind": "async", "params": ["content"]}
+      }
+    },
+    "TextChannel": {
+      "attributes": ["id"],
+      "methods": {
+        "send": {"kind": "async", "params": ["content"]}
+      }
+    },
+    "Permissions": {
+      "attributes": ["administrator"],
+      "methods": {}
+    },
+    "Object": {
+      "attributes": [],
+      "methods": {
+        "__init__": {"kind": "callable", "params": ["id"]}
+      }
+    },
+    "Intents": {
+      "attributes": ["members", "message_content", "guilds"],
+      "methods": {
+        "default": {"kind": "callable", "params": []}
+      }
+    },
+    "ext.tasks.Loop": {
+      "attributes": [],
+      "methods": {
+        "start": {"kind": "callable", "params": []},
+        "is_running": {"kind": "callable", "params": []},
+        "before_loop": {"kind": "callable", "params": ["coro"]}
+      }
+    }
+  },
+  "functions": {
+    "utils.get": {"kind": "callable", "params": ["iterable"]},
+    "ext.tasks.loop": {"kind": "callable", "params": ["seconds", "hours"]}
+  },
+  "exceptions": {
+    "HTTPException": {"bases": ["DiscordException"], "status": null},
+    "Forbidden": {"bases": ["HTTPException"], "status": 403},
+    "NotFound": {"bases": ["HTTPException"], "status": 404},
+    "DiscordServerError": {"bases": ["HTTPException"], "status": 500}
+  },
+  "error_code_attribute": {"class": "Forbidden", "codes_mesbot_checks": [50007, 50278]},
+  "aliases": {"errors.Forbidden": "Forbidden", "errors.NotFound": "NotFound"},
+  "http_status_branches": [
+    {"status": "== 403", "raises": "Forbidden"},
+    {"status": "== 404", "raises": "NotFound"},
+    {"status": ">= 500", "raises": "DiscordServerError"}
+  ],
+  "dispatched_events": ["message", "member_join", "guild_join", "guild_remove"],
+  "handlers": {
+    "on_message": ["self", "message"],
+    "on_member_join": ["self", "member"],
+    "on_guild_join": ["self", "guild"],
+    "on_guild_remove": ["self", "guild"]
+  }
+}

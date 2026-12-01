@@ -76,6 +76,32 @@ EVENT_ATTENDEE_MATCH_SQL = """
 """
 
 
+# Discord snowflakes are unsigned 64-bit; anything outside is not an id and would only reach
+# Discord or MySQL to fail there.
+DISCORD_ID_MAX = 2**64 - 1
+
+
+def parse_discord_id(text):
+    """Parse command text as a Discord id, accepting only ASCII digits in the 64-bit range.
+
+    ``str.isdigit``/``int`` alone accept non-ASCII digits (``"²"`` passes ``isdigit`` but
+    ``int`` rejects it; ``"٣"`` parses as 3), so this checks the characters itself.
+
+    @param text: The raw argument, e.g. ``"629679322210369537"``; surrounding whitespace is
+        ignored.
+    @return The id as an int, or None if ``text`` is not 1..2**64-1 in plain ASCII digits.
+
+    Example: ``parse_discord_id(" 42 ")`` -> 42; ``parse_discord_id("<@42>")`` -> None.
+    """
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not text or not text.isascii() or not text.isdigit():
+        return None
+    value = int(text)
+    return value if 0 < value <= DISCORD_ID_MAX else None
+
+
 def build_event_attendee_query(select, extra_where="", suffix=""):
     """Compose a query over the shared event-attendee match (EVENT_ATTENDEE_MATCH_SQL).
 
@@ -727,6 +753,51 @@ class MyClient(discord.Client):
                     await asyncio.sleep(delay)
         return "api_error"
 
+    async def _remove_expired_member_roles(self, user_id, active_roles):
+        """Take the configured member role away from a member whose membership just expired.
+
+        Runs in the daily expiry pass (FR-10), so an expired member loses the role in the same
+        pass that records them, instead of waiting out the unverified-member grace period.
+        Guilds the bot can't see, members who left, and members without the role are skipped;
+        a removal that fails is reported to the guild log, and Section B's unverified-member
+        cleanup stays the safety net for it on later runs.
+
+        @param user_id: Discord id of the expired member.
+        @param active_roles: ``(guild_id, role_id)`` rows of active ``server_roles``.
+        @returns Set of ``(user_id, guild_id)`` pairs where the role was removed.
+        """
+        removed = set()
+        for guild_id, role_id in active_roles:
+            guild = self.get_guild(guild_id)
+            if guild is None:
+                continue
+            role = discord.utils.get(guild.roles, id=role_id)
+            if role is None:
+                continue
+            member = guild.get_member(user_id)
+            if member is None:
+                try:
+                    member = await guild.fetch_member(user_id)
+                except discord.NotFound:
+                    continue
+                except discord.HTTPException as e:  # includes Forbidden
+                    logger.error(f"Could not fetch expired member {user_id} in {guild.name}: {e}")
+                    continue
+            if role not in member.roles:
+                continue
+            result = await self._remove_role_with_retry(member, role)
+            if result == "removed":
+                removed.add((user_id, guild_id))
+                logger.info(f"Removed role {role.name} from expired member {user_id} in guild {guild.name}")
+                await self.log_message(guild_id, f"Removed role {role.name} from {member.name}, as their membership has expired.")
+            elif result == "forbidden":
+                logger.error(f"Unable to remove {role.name} from expired member {user_id} on {guild.name}: bot lacks permission")
+                await self.log_message(guild_id, f"⚠️ Unable to remove {role.name} from {member.name} (membership expired): the bot lacks the Manage Roles permission or its role is below {role.name}. An admin must fix the bot's permissions.")
+            else:
+                logger.error(f"Failed to remove {role.name} from expired member {user_id} on {guild.name}: Discord API timed out after retries")
+                await self.log_message(guild_id, f"❌ Could not remove {role.name} from {member.name} (membership expired): Discord API timed out after several attempts. Will retry on a later run.")
+        return removed
+
     @tasks.loop(hours=1) # run every hour
     async def daily_task(self):
         self._daily_last_ok = time.monotonic()  # heartbeat at pass start (see check_user_states)
@@ -794,6 +865,11 @@ class MyClient(discord.Client):
                                 logger.error(f"Error unbanning {user_id} in guild {guild.name}: {e}")
             cursor.close()
 
+            # (user_id, guild_id) pairs whose role Section A already removed for expiry, so
+            # Section B doesn't also send them a "please validate" reminder in the same run
+            # if the member list it fetches is stale.
+            expired_role_removed = set()
+
             # --- Section A: membership-expiration notices + expired-member audit log ---
             # Gated on its own daily key and marked done only on completion (see
             # _gate_mark_done), so an interrupted run retries next tick rather than being
@@ -810,6 +886,7 @@ class MyClient(discord.Client):
                 cursor.close()
                 today = datetime.datetime.today().date()
                 notify_days = [28,14,7,0] # notify at 4 weeks, 2 weeks, 1 week and day of expiration
+                active_roles = None  # loaded on the first expired member only
                 for user in users:
                     user_id = user[0]
                     membership_number = user[1]
@@ -839,6 +916,13 @@ class MyClient(discord.Client):
                         cnx.commit()
                         cursor.close()
                         logger.info(f"Recorded and removed expired user {user_id} from user_authorizations.")
+                        if active_roles is None:
+                            cursor = get_cursor()
+                            cursor.execute("SELECT guild_id, role_id FROM server_roles WHERE active = TRUE")
+                            active_roles = cursor.fetchall()
+                            cursor.close()
+                        expired_role_removed.update(
+                            await self._remove_expired_member_roles(user_id, active_roles))
 
                 self._gate_mark_done('expiration_notifications')
                 logger.info("Expiration notifications complete.")
@@ -917,6 +1001,8 @@ class MyClient(discord.Client):
 
                     logger.info(f"Users with {role_id} are {users_with_role}")
                     for user_id in users_with_role:
+                        if (user_id, guild_id) in expired_role_removed:
+                            continue
                         cursor = get_cursor()
                         cursor.execute("SELECT 1 FROM user_authorizations WHERE discord_user_id = %s", (user_id,))
                         is_authorized = cursor.fetchone()
@@ -1286,11 +1372,30 @@ class MyClient(discord.Client):
             return
         try:
             if message.content.startswith('!help'):
-                if isinstance(message.author, discord.Member):
-                    if message.author.guild_permissions.administrator:
-                        await message.reply("!role to configure what role MESBot will assign to verified members.(Available only to admins)\n!id <user id> to identify name and membership number for a verified member.\n!auth to reauthenticate to the portal, this will extend or create your login token. \n!expire will delete your login token \n !setlog <channel name> to set the logging channel for the bot.(Available only to admins) \n Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.\n!setevent <event_id> <role> to configure event role assignment (admin). !clearevent to remove the event configuration (admin).")
+                # Non-admin members in a server used to get no reply at all. The replies stay
+                # plain string literals: the offline docs check (F-005 FR-24) reads them from
+                # this branch and requires every handled command in one of them.
+                if isinstance(message.author, discord.Member) and message.author.guild_permissions.administrator:
+                    await message.reply(
+                        "!help to show this list of commands.\n"
+                        "!role to configure what role MESBot will assign to verified members.(Available only to admins)\n"
+                        "!id <user id> to identify name and membership number for a verified member.\n"
+                        "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
+                        "!expire will delete your login token \n"
+                        " !setlog [#channel] to set the logging channel for the bot (or run it in that channel).(Available only to admins) \n"
+                        " !setver #channel to set the verification channel where welcome messages are posted.(Available only to admins) \n"
+                        " Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.\n"
+                        "!setevent <event_id> <role> to configure event role assignment (admin). "
+                        "!clearevent to remove the event configuration (admin)."
+                    )
                 else:
-                    await message.reply("!id <user id> to identify name and membership for a verified member\n!auth to reauthenticate to the portal, this will extend or create your login token. \n!expire will delete your login token \n Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information.")
+                    await message.reply(
+                        "!help to show this list of commands.\n"
+                        "!id <user id> to identify name and membership for a verified member\n"
+                        "!auth to reauthenticate to the portal, this will extend or create your login token. \n"
+                        "!expire will delete your login token \n"
+                        " Please visit https://www.modernenigmasociety.org/mesbot-documentation/ for more information."
+                    )
             if message.content.startswith('!auth'):
                 if isinstance(message.author, discord.Member):
                     #do something here to authenticate the user like on_join
@@ -1303,9 +1408,14 @@ class MyClient(discord.Client):
                         await message.reply("❌ You must specify a server name or server id with this command. e.g. !auth Modern Enigma Society")
                         return
                     else:
-                        server=parts[1]
-                        if server.isdigit():
-                            guild = await self.fetch_guild(int(server))
+                        server=parts[1].strip()
+                        server_id = parse_discord_id(server)
+                        if server_id is not None:
+                            try:
+                                guild = await self.fetch_guild(server_id)
+                            except discord.HTTPException:
+                                # Unknown or inaccessible id: same reply as an unknown name.
+                                guild = None
                         else:
                             for g in self.guilds:
                                 if g.name.lower() == server.lower():
@@ -1345,9 +1455,8 @@ class MyClient(discord.Client):
                 if len(parts) < 2:
                     await message.reply("Please specify a user id to identify.")
                 else:
-                    try:
-                        user_id = int(parts[1])
-                    except ValueError:
+                    user_id = parse_discord_id(parts[1])
+                    if user_id is None:
                         await message.reply("❌ Please provide a numeric Discord user ID.")
                         return
                     cursor=get_cursor()

@@ -1,0 +1,32 @@
+rules:
+  - id: mesbot-sql-string-building
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL is built by string formatting or concatenation. Pass the statement as a constant and
+      the values as parameters: cursor.execute("... WHERE id = %s", (value,)).
+    metadata:
+      category: security
+      cwe: "CWE-89: SQL Injection"
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute($SQL % ..., ...)
+      - pattern: $CUR.execute($SQL.format(...), ...)
+      - pattern: $CUR.execute($SQL + $OTHER, ...)
+      - pattern: $CUR.executemany(f"...", ...)
+      - pattern: $CUR.executemany($SQL % ..., ...)
+      - pattern: $CUR.executemany($SQL.format(...), ...)
+      - pattern: $CUR.executemany($SQL + $OTHER, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: $Q = f"...{...}..."
+              - pattern: $Q = $SQL.format(...)
+              - pattern: $Q = $SQL % ...
+              - pattern: $Q = $SQL + $OTHER
+          - pattern-inside: |
+              def $F(...):
+                  ...
+                  $CUR.execute($Q, ...)
+          - metavariable-regex:
+              metavariable: $Q
+              regex: (?i).*(sql|query|stmt|statement).*
