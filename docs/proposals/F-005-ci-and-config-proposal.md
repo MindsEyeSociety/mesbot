@@ -15,19 +15,13 @@ This file records what those files still need for the Beta checks. Under spec v3
 The earlier version of this file proposed factory-ci edits and a coverage-artifact merge
 (Q-009). Spec v3 replaces both, so they are removed here.
 
-## 1. Blocking: `requirements-dev.lock` is missing Hypothesis (FR-28)
+## 1. Dependencies: nothing new to lock (FR-28)
 
-`requirements-dev.txt` lists `hypothesis>=6.170`, but `requirements-dev.lock` has no
-`hypothesis` entry and no entry for its dependency `sortedcontainers` (`attrs` is already
-locked). Every CI job installs with `pip install --require-hashes -r requirements-dev.lock`,
-and `tests/test_fuzz_targets.py` imports `hypothesis` at module level. So pytest fails to
-collect that file, and the factory-ci `unit-tests` job fails. Local runs pass only because the
-local environment already has Hypothesis installed.
-
-Fix: regenerate the lock with `python scripts/lock_requirements.py` (or add pinned,
-hash-checked `hypothesis` and `sortedcontainers` entries) and commit `requirements-dev.lock`.
-That file is outside the developer's paths. The owner, or a role allowed to write the lock
-files, has to make this change.
+An earlier version of this file said `requirements-dev.lock` was missing Hypothesis. That no
+longer applies. The test engineer removed `hypothesis` from `requirements-dev.txt` and deleted
+`tests/test_fuzz_targets.py`. The fuzzer (`tests/fuzz_harness.py`) and the property tests
+use only the standard library and packages that are already locked. So no CI job needs a new
+lock entry.
 
 ## 2. Coverage config (FR-19): `.coveragerc`
 
@@ -88,8 +82,9 @@ Confirm this on the job's first run.
 ### fuzz (FR-16 to FR-18, scheduled, not required)
 
 Triggers: `schedule` (`0 6 * * 1`) and `workflow_dispatch` only. `timeout-minutes: 60`.
-Env: `MESBOT_FUZZ=1`, `MESBOT_FUZZ_SECONDS=720` (3 targets x 12 min = 36 min),
-`MESBOT_FUZZ_ARTIFACT_DIR=fuzz-artifacts`. Run `python -m pytest tests/test_fuzz_targets.py -p no:cacheprovider`.
-On failure, upload `fuzz-artifacts/`. Only that job gets the permission the upload needs.
-The fuzzer is Hypothesis. If the orchestrator treats its use for fuzzing as a new tool, it
-needs the S4.1 review and owner approval (A-001). It also depends on item 1 above.
+Run `python tests/fuzz_harness.py --target all --seconds 720 --artifact-dir fuzz-artifacts`
+(3 targets x 12 min = 36 min, at least 10 min each). The harness exits 1 when any target
+finds a crashing input and writes that input to `fuzz-artifacts/`. On failure, upload
+`fuzz-artifacts/`. Only that job gets the permission the upload needs. The fuzzer is a seeded
+mutation fuzzer built on the standard library, so it adds no tool that needs an S4.1 review
+(A-001).
