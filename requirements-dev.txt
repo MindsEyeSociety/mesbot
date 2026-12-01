@@ -3,4 +3,3 @@
 pytest>=9.0.3
 pytest-asyncio>=0.23
 pytest-cov>=7.1
-hypothesis>=6.170
