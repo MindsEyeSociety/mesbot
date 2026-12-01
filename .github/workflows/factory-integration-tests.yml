@@ -1,0 +1,57 @@
+# Rendered by the software factory engine (F-026). template=test-command catalog=2 job=integration-tests
+# Changes go through a factory CI job request and the owner's approval, not by hand.
+name: factory-integration-tests
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: factory-integration-tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  factory-integration-tests:
+    name: factory-integration-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mysql8:
+        image: mysql:8.4.11@sha256:0f51e63e537a1f176423fa03ef559aabe6fa4372a53160a44bc7e75da7d15364
+        env:
+          MYSQL_ROOT_PASSWORD: factory-test-root
+          MYSQL_DATABASE: factory_test
+          MYSQL_USER: factory
+          MYSQL_PASSWORD: factory-test
+        ports:
+          - 3306:3306
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -u factory -pfactory-test" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      FACTORY_MYSQL_HOST: 127.0.0.1
+      FACTORY_MYSQL_PORT: "3306"
+      FACTORY_MYSQL_USER: factory
+      FACTORY_MYSQL_PASSWORD: factory-test
+      FACTORY_MYSQL_DATABASE: factory_test
+      MESBOT_REQUIRE_MYSQL: "1"
+      MESBOT_TEST_MYSQL_HOST: 127.0.0.1
+      MESBOT_TEST_MYSQL_PORT: "3306"
+      MESBOT_TEST_MYSQL_USER: factory
+      MESBOT_TEST_MYSQL_PASSWORD: factory-test
+      MESBOT_TEST_MYSQL_DATABASE: factory_test
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install (1)
+        run: python -m pip install --require-hashes -r requirements-dev.lock
+      - name: Run
+        run: python -m pytest -m integration
